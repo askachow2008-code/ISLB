@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>星巴路線 - 互動查詢系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body { 
+            font-family: 'Noto Sans TC', sans-serif; 
+            background-color: #f8fafc; 
+            color: #1e293b;
+        }
+        
+        /* 路線圖導軌設計 */
+        .station-dot { 
+            width: 16px; height: 16px; 
+            border: 4px solid #2563eb; 
+            background: white; 
+            border-radius: 50%; 
+            position: relative; 
+            z-index: 10; 
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+        }
+        .station-line { 
+            width: 4px; 
+            background: linear-gradient(to bottom, #2563eb, #60a5fa); 
+            position: absolute; 
+            left: 6px; top: 16px; bottom: -32px; 
+            z-index: 5; 
+            border-radius: 2px;
+        }
+        .last-station .station-line { display: none; }
+        
+        /* 玻璃擬態與陰影 */
+        .glass {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        
+        .route-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .route-btn-active {
+            background: #1e40af !important;
+            color: white !important;
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(30, 64, 175, 0.3);
+        }
+
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(15px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen pb-12">
+    <div id="app" class="max-w-6xl mx-auto px-4 pt-8">
+        <!-- 頂部標題 -->
+        <header class="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
+            <div class="fade-in">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-bold mb-3 uppercase tracking-wider">
+                    Official Route Map
+                </div>
+                <h1 class="text-4xl font-black text-slate-900 flex items-center gap-3">
+                    <span class="text-blue-600">🚍</span> 星巴巴士 <span class="text-blue-600">互動查詢</span>
+                </h1>
+                <p class="text-slate-500 mt-2 font-medium">即時掌握普通路線、收費及最新班次時間表</p>
+            </div>
+            <div class="flex items-center gap-3 fade-in" style="animation-delay: 0.1s">
+                <div class="text-right">
+                    <p class="text-xs text-slate-400 font-bold uppercase">Data Status</p>
+                    <p class="text-sm text-green-600 font-bold flex items-center gap-1 justify-end">
+                        <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span> 已更新
+                    </p>
+                </div>
+            </div>
+        </header>
+
+        <!-- 路線選擇器 -->
+        <section class="mb-8 fade-in" style="animation-delay: 0.2s">
+            <div class="bg-white p-2 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap gap-2">
+                <div id="route-buttons" class="flex flex-wrap gap-2 w-full">
+                    <!-- 路線按鈕 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 主內容區 -->
+        <main id="route-details" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- 左側：橫幅與車站列表 -->
+            <div class="lg:col-span-7 space-y-6">
+                <!-- 路線橫幅 -->
+                <div class="relative overflow-hidden bg-slate-900 rounded-[2rem] p-8 text-white shadow-2xl shadow-blue-900/20">
+                    <div class="absolute top-0 right-0 p-4 opacity-10">
+                        <svg width="120" height="120" viewBox="0 0 24 24" fill="currentColor"><path d="M18 11h-5V6h3l-4-4-4 4h3v5H6l-4 4 4 4v-3h5v5h-3l4 4 4-4h-3v-5h5l4-4-4-4z"/></svg>
+                    </div>
+                    <div class="relative z-10">
+                        <div class="flex items-center gap-4 mb-4">
+                            <span id="current-route-name" class="text-6xl font-black text-white italic border-b-4 border-blue-500 pb-1">--</span>
+                            <div>
+                                <h2 id="route-desc" class="text-2xl font-bold text-slate-100">--</h2>
+                                <p id="route-type" class="text-blue-400 font-bold text-sm tracking-widest mt-1">普通服務路線</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-4 mt-8">
+                            <div class="bg-white/10 backdrop-blur px-5 py-3 rounded-2xl border border-white/10">
+                                <p class="text-[10px] uppercase font-bold text-slate-400 mb-1">全程車資</p>
+                                <p id="full-fare" class="text-2xl font-black text-blue-400">$ --</p>
+                            </div>
+                            <div class="bg-white/10 backdrop-blur px-5 py-3 rounded-2xl border border-white/10">
+                                <p class="text-[10px] uppercase font-bold text-slate-400 mb-1">營運模式</p>
+                                <p id="op-mode" class="text-xl font-bold text-slate-100">--</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 方向切換與清單 -->
+                <div class="space-y-4">
+                    <div id="direction-tabs" class="inline-flex p-1.5 bg-slate-200 rounded-2xl">
+                        <!-- 方向標籤 -->
+                    </div>
+                    
+                    <div class="bg-white rounded-[2rem] p-8 shadow-sm border border-slate-100">
+                        <div class="flex justify-between items-center mb-10">
+                            <h3 class="text-xl font-black text-slate-800 flex items-center gap-3">
+                                <span class="p-2 bg-blue-600 text-white rounded-xl shadow-lg shadow-blue-200">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                </span>
+                                車站清單
+                            </h3>
+                            <span class="text-xs font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-full">點擊車站查看詳情</span>
+                        </div>
+
+                        <div id="station-list" class="space-y-10 ml-2">
+                            <!-- 車站動態生成 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側：時間表與資訊 -->
+            <div class="lg:col-span-5 space-y-6">
+                <!-- 時間表卡片 -->
+                <div class="bg-white rounded-[2rem] p-8 shadow-sm border border-slate-100 sticky top-8">
+                    <h3 class="text-xl font-black text-slate-800 mb-8 flex items-center gap-3">
+                        <span class="p-2 bg-green-600 text-white rounded-xl shadow-lg shadow-green-100">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </span>
+                        服務時間表
+                    </h3>
+                    
+                    <div id="schedule-info" class="space-y-8">
+                        <!-- 時間表內容 -->
+                    </div>
+
+                    <div class="mt-10 pt-8 border-t border-slate-100">
+                        <div class="bg-amber-50 rounded-2xl p-6 border border-amber-100">
+                            <h4 class="text-amber-800 font-black flex items-center gap-2 mb-3">
+                                💡 重要須知
+                            </h4>
+                            <div id="notices" class="text-amber-700/80 text-sm space-y-3 font-medium leading-relaxed">
+                                <!-- 通告內容 -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 頁尾 -->
+        <footer class="mt-20 text-center">
+            <div class="inline-block p-1 px-4 rounded-full bg-slate-200 text-slate-500 text-[10px] font-bold uppercase tracking-widest">
+                Star Bus Interactive System v2.0
+            </div>
+            <p class="mt-4 text-slate-400 text-sm font-medium">© 2024 星巴巴士公司 ‧ 致力提供優質公共運輸服務</p>
+        </footer>
+    </div>
+
+    <script>
+        // 將 CSV 邏輯整合進 JSON 資料庫
+        const busData = {
+            "23": {
+                name: "23",
+                description: "西灣豪庭 ↺ 西門邨",
+                fullFare: "4.2",
+                mode: "循環線",
+                directions: [
+                    {
+                        title: "循環線",
+                        stations: [
+                            { name: "西灣豪庭", fare: "$4.2", type: "start" },
+                            { name: "西門變電站", fare: "$4.2" },
+                            { name: "西門邨 (循環點)", fare: "$4.2", type: "turning" },
+                            { name: "仁心醫院", fare: "$4.2" },
+                            { name: "老虎州遊樂場", fare: "$4.2" },
+                            { name: "西門變電站", fare: "$4.2" },
+                            { name: "西灣豪庭", fare: "終點站", type: "end" }
+                        ],
+                        schedule: [
+                            { day: "星期一至五", times: ["06:00 - 07:00 (20分)", "07:00 - 08:00 (15分)", "08:00 - 15:00 (20分)", "15:00 - 19:00 (15分)", "19:00 - 00:20 (20分)"]},
+                            { day: "星期六、日及公眾假期", times: ["06:00 - 00:20 (20分)"]}
+                        ],
+                        notices: ["全程收費 $4.2", "本線為循環運作，乘客無須在循環點下車。"]
+                    }
+                ]
+            },
+            "23M": {
+                name: "23M",
+                description: "西灣豪庭 ↺ 松坪站",
+                fullFare: "7.1",
+                mode: "循環線",
+                directions: [
+                    {
+                        title: "循環線",
+                        stations: [
+                            { name: "西灣豪庭", fare: "$7.1", type: "start" },
+                            { name: "西門變電站", fare: "$6.0 (分段)" },
+                            { name: "松坪站 (循環點)", fare: "$7.1", type: "turning" },
+                            { name: "西門變電站", fare: "$6.0 (分段)" },
+                            { name: "西灣豪庭", fare: "終點站", type: "end" }
+                        ],
+                        schedule: [
+                            { day: "星期一至五", times: ["06:00 - 07:00 (20分)", "07:00 - 08:00 (15分)", "08:00 - 00:20 (20分)"]},
+                            { day: "星期六、日及公眾假期", times: ["06:00 - 00:20 (20分)"]}
+                        ],
+                        notices: ["全程收費 $7.1", "西門變電站設有分段收費 $6.0"]
+                    }
+                ]
+            },
+            "72": {
+                name: "72",
+                description: "西盛東 ↔ 大禾邨",
+                fullFare: "11.8",
+                mode: "雙向線",
+                directions: [
+                    {
+                        title: "往 大禾邨",
+                        stations: [
+                            { name: "西盛東總站", fare: "$11.8", type: "start" },
+                            { name: "西盛綜合大樓", fare: "$11.8" },
+                            { name: "黃一心紀念學校", fare: "$11.8" },
+                            { name: "西恆臺", fare: "$11.8" },
+                            { name: "曉晴臺", fare: "$11.8" },
+                            { name: "西山中學", fare: "$11.8" },
+                            { name: "西盛邨盛安樓", fare: "$11.8" },
+                            { name: "西樹街", fare: "$11.8" },
+                            { name: "西圍街市", fare: "$11.8" },
+                            { name: "西圍小學", fare: "$11.8" },
+                            { name: "西圍", fare: "$11.8" },
+                            { name: "西圍徑", fare: "$11.8" },
+                            { name: "西門邨", fare: "$11.8" },
+                            { name: "大田市中心", fare: "$4.0 (分段)" },
+                            { name: "大源邨", fare: "$4.0" },
+                            { name: "上禾街", fare: "$4.0" },
+                            { name: "大禾邨", fare: "終點站", type: "end" }
+                        ],
+                        schedule: [
+                            { day: "每日服務", times: ["09:30 - 16:50 (20分)", "16:50 - 19:20 (15分)", "19:20 - 23:00 (20分)", "23:00 - 00:00 (30分)"]}
+                        ],
+                        notices: ["大田市中心起設有分段收費 $4.0"]
+                    },
+                    {
+                        title: "往 西盛東",
+                        stations: [
+                            { name: "大禾邨", fare: "$11.8", type: "start" },
+                            { name: "上禾街", fare: "$11.8" },
+                            { name: "大源邨", fare: "$11.8" },
+                            { name: "大田市中心", fare: "$11.8" },
+                            { name: "西門邨", fare: "$11.8" },
+                            { name: "西圍徑", fare: "$11.8" },
+                            { name: "西圍", fare: "$11.8" },
+                            { name: "西圍小學", fare: "$11.8" },
+                            { name: "西圍街市", fare: "$11.8" },
+                            { name: "西樹街", fare: "$11.8" },
+                            { name: "西盛邨盛安樓", fare: "$11.8" },
+                            { name: "西山中學", fare: "$11.8" },
+                            { name: "曉晴臺", fare: "$11.8" },
+                            { name: "西恆臺", fare: "$11.8" },
+                            { name: "黃一心紀念學校", fare: "$11.8" },
+                            { name: "西盛綜合大樓", fare: "$11.8" },
+                            { name: "西盛東總站", fare: "終點站", type: "end" }
+                        ],
+                        schedule: [
+                            { day: "每日服務", times: ["06:15 - 09:30 (15分)", "09:30 - 20:30 (20分)", "20:30 - 23:00 (30分)"]}
+                        ],
+                        notices: ["往西盛東方向全程收費 $11.8"]
+                    }
+                ]
+            }
+        };
+
+        let currentRouteId = null;
+        let activeDirIdx = 0;
+
+        function init() {
+            const btnContainer = document.getElementById('route-buttons');
+            Object.keys(busData).forEach(id => {
+                const btn = document.createElement('button');
+                btn.className = 'flex-1 min-w-[80px] py-4 bg-slate-50 text-slate-700 rounded-xl font-black text-lg transition-all border border-slate-200 hover:bg-slate-100 hover:border-slate-300';
+                btn.textContent = id;
+                btn.onclick = () => selectRoute(id);
+                btnContainer.appendChild(btn);
+            });
+            // 預設開啟第一條
+            selectRoute("23");
+        }
+
+        function selectRoute(id) {
+            currentRouteId = id;
+            activeDirIdx = 0;
+            
+            document.querySelectorAll('#route-buttons button').forEach(btn => {
+                if (btn.textContent === id) btn.classList.add('route-btn-active');
+                else btn.classList.remove('route-btn-active');
+            });
+
+            renderContent();
+        }
+
+        function renderContent() {
+            const route = busData[currentRouteId];
+            document.getElementById('route-details').classList.remove('hidden');
+
+            // 橫幅更新
+            document.getElementById('current-route-name').textContent = route.name;
+            document.getElementById('route-desc').textContent = route.description;
+            document.getElementById('full-fare').textContent = `$${route.fullFare}`;
+            document.getElementById('op-mode').textContent = route.mode;
+
+            // 方向標籤
+            const tabs = document.getElementById('direction-tabs');
+            tabs.innerHTML = '';
+            route.directions.forEach((dir, i) => {
+                const btn = document.createElement('button');
+                const isActive = activeDirIdx === i;
+                btn.className = `px-6 py-2.5 rounded-xl font-black text-sm transition-all ${isActive ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`;
+                btn.textContent = dir.title;
+                btn.onclick = () => { activeDirIdx = i; renderContent(); };
+                tabs.appendChild(btn);
+            });
+
+            const currentDir = route.directions[activeDirIdx];
+
+            // 車站渲染
+            const stationList = document.getElementById('station-list');
+            stationList.innerHTML = '';
+            currentDir.stations.forEach((s, idx) => {
+                const isLast = idx === currentDir.stations.length - 1;
+                const div = document.createElement('div');
+                div.className = `relative flex items-center ${isLast ? 'last-station' : ''} fade-in group`;
+                div.style.animationDelay = `${idx * 0.05}s`;
+
+                // 根據站點類型調整樣式
+                let dotClass = "station-dot";
+                if(s.type === 'start' || s.type === 'end') dotClass += " border-blue-800 scale-125 bg-blue-50";
+                if(s.type === 'turning') dotClass += " border-orange-500";
+
+                const fareIsSpecial = s.fare.includes('分段') || s.fare.includes('終點');
+                const fareStyle = fareIsSpecial 
+                    ? 'bg-blue-600 text-white border-blue-600' 
+                    : 'bg-slate-50 text-slate-400 border-slate-100';
+
+                div.innerHTML = `
+                    <div class="${dotClass}"></div>
+                    <div class="station-line"></div>
+                    <div class="ml-10 flex-1 flex justify-between items-center p-4 rounded-2xl border border-transparent hover:border-blue-100 hover:bg-blue-50/50 transition-all cursor-pointer">
+                        <div>
+                            <span class="block font-black text-slate-700 group-hover:text-blue-700 transition-colors">${s.name}</span>
+                            ${s.type === 'turning' ? '<span class="text-[10px] text-orange-600 font-bold uppercase tracking-widest italic">↺ 循環點</span>' : ''}
+                        </div>
+                        <span class="text-[10px] font-black px-3 py-1.5 border rounded-lg shadow-sm tracking-tight ${fareStyle}">
+                            ${s.fare}
+                        </span>
+                    </div>
+                `;
+                stationList.appendChild(div);
+            });
+
+            // 時間表渲染
+            const scheduleContainer = document.getElementById('schedule-info');
+            scheduleContainer.innerHTML = '';
+            currentDir.schedule.forEach((s, i) => {
+                const group = document.createElement('div');
+                group.className = 'fade-in';
+                group.style.animationDelay = `${i * 0.1}s`;
+                group.innerHTML = `
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="h-5 w-1 bg-green-500 rounded-full"></div>
+                        <h4 class="font-black text-slate-800">${s.day}</h4>
+                    </div>
+                    <div class="grid grid-cols-1 gap-3 ml-4">
+                        ${s.times.map(t => {
+                            const [range, freq] = t.split(' (');
+                            return `
+                                <div class="flex justify-between items-center p-4 bg-slate-50 rounded-2xl border border-slate-100 group hover:border-green-200 transition-colors">
+                                    <span class="text-sm font-bold text-slate-600 group-hover:text-slate-900">${range}</span>
+                                    <span class="text-xs font-black text-green-700 bg-green-100/50 px-3 py-1 rounded-full border border-green-100">
+                                        ${freq ? freq.replace(')', '') : '固定班次'}
+                                    </span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+                scheduleContainer.appendChild(group);
+            });
+
+            // 通告渲染
+            const noticeContainer = document.getElementById('notices');
+            noticeContainer.innerHTML = `
+                <p>• 分段收費只適用於使用電子支付工具或指定路段。</p>
+                <p>• 班次可能因交通狀況而有所延誤。</p>
+                ${currentDir.notices.map(n => `<p class="font-black text-slate-800 underline decoration-amber-300 decoration-2 underline-offset-4">• ${n}</p>`).join('')}
+            `;
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
